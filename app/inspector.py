@@ -23,6 +23,18 @@ class Box:
         x1, y1, x2, y2 = self.xyxy
         return (x1 + x2) / 2, (y1 + y2) / 2
 
+    @property
+    def size(self) -> float:
+        x1, y1, x2, y2 = self.xyxy
+        return max(x2 - x1, y2 - y1)
+
+    def gap(self, point: tuple[float, float]) -> float:
+        """Distance from a point to the box edge; 0 when the point is inside."""
+        x1, y1, x2, y2 = self.xyxy
+        dx = max(x1 - point[0], 0, point[0] - x2)
+        dy = max(y1 - point[1], 0, point[1] - y2)
+        return (dx * dx + dy * dy) ** 0.5
+
     def contains(self, point: tuple[float, float]) -> bool:
         x1, y1, x2, y2 = self.xyxy
         return x1 <= point[0] <= x2 and y1 <= point[1] <= y2
@@ -59,13 +71,19 @@ class ParcelInspector:
         return boxes
 
     @staticmethod
-    def group(boxes: list[Box]) -> tuple[list[Parcel], list[Box]]:
+    def group(boxes: list[Box], margin: float = 0.25) -> tuple[list[Parcel], list[Box]]:
         """Attach every damage box to the parcel whose box holds its center.
-        Damage that sits on no detected parcel is returned separately."""
+        The model sometimes draws a parcel box that stops short of the parcel's edge, so damage
+        just outside a box goes to the nearest parcel when it is within `margin` of that box's size.
+        Damage that is near no parcel is returned separately."""
         parcels = [Parcel(b) for b in boxes if b.label == "package"]
         loose = []
         for d in (b for b in boxes if b.label in DAMAGE_CLASSES):
             owner = next((p for p in parcels if p.box.contains(d.center)), None)
+            if owner is None and parcels:
+                near = min(parcels, key=lambda p: p.box.gap(d.center))
+                if near.box.gap(d.center) <= margin * near.box.size:
+                    owner = near
             (owner.damage if owner else loose).append(d)
         return parcels, loose
 

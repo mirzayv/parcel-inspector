@@ -20,3 +20,10 @@ def test_damage_outside_every_parcel_is_kept_as_loose():
     parcels, loose = ParcelInspector.group([box("package", 0, 0, 100, 100), box("wet", 500, 500, 520, 520)])
     assert not parcels[0].damaged
     assert [d.label for d in loose] == ["wet"]
+
+
+def test_damage_just_outside_a_short_parcel_box_goes_to_that_parcel():
+    # parcel box stops at x=535 but the hole sits at x~580, as seen on a real webcam frame
+    parcels, loose = ParcelInspector.group([box("package", 80, 320, 535, 635), box("hole", 565, 475, 600, 510)])
+    assert parcels[0].damaged
+    assert loose == []
