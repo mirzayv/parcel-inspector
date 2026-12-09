@@ -9,7 +9,7 @@ A YOLOv8 model and a small web app that look at a parcel through a webcam, count
 ## How it works
 
 1. **Detect.** A YOLOv8n model fine-tuned on parcel photos finds four classes: `package`, `hole`, `rip`, `wet`.
-2. **Link damage to parcels.** Each damage box is attached to the parcel box that contains its centre, so the app can say "3 parcels, 1 damaged" rather than just listing boxes.
+2. **Link damage to parcels.** Each damage box is attached to the parcel box that contains its centre. The model sometimes draws a parcel box that stops short of the edge, so damage just outside a box goes to the nearest parcel. That way the app can say "3 parcels, 1 damaged" rather than just listing boxes.
 3. **Serve.** A FastAPI endpoint takes an image and returns the report as JSON (and an annotated JPEG if asked). The browser page streams webcam frames to it about twice a second and draws the boxes.
 
 ```
