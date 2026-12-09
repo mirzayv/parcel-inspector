@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parcel Inspector</title>
+<style>
+:root{--bg:#0b1020;--card:#141a2e;--line:#263055;--text:#e8ecf8;--muted:#8d97b5;--ok:#3ecf8e;--bad:#ff5a5f;--warn:#ffb020;--accent:#4c74ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+header{padding:20px 24px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px}
+header h1{font-size:20px;margin:0}
+header span{color:var(--muted);font-size:13px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:20px 24px;max-width:1280px;margin:0 auto}
+@media (max-width:860px){main{grid-template-columns:1fr;padding:16px}}
+.stage{position:relative;background:#000;border-radius:16px;overflow:hidden;aspect-ratio:4/3;border:1px solid var(--line)}
+.stage video,.stage img,.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.stage .hint{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);text-align:center;padding:20px}
+.controls{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+button,label.btn{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px 16px;font:600 14px inherit;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent)}
+button:disabled{opacity:.5;cursor:default}
+input[type=file]{display:none}
+aside .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:16px}
+.status{font-size:26px;font-weight:800;letter-spacing:-.5px}
+.status.ok{color:var(--ok)}.status.damaged{color:var(--bad)}.status.no_parcel{color:var(--warn)}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.stat{background:#0f1426;border-radius:12px;padding:12px}
+.stat b{display:block;font-size:28px}
+.stat small{color:var(--muted)}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.tag{border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;background:#2a1820;color:var(--bad)}
+.legend div{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
+.legend i{width:12px;height:12px;border-radius:3px;display:inline-block}
+.muted{color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<header><h1>📦 Parcel Inspector</h1><span>YOLOv8 · counts parcels and flags holes, rips and water damage</span></header>
+<main>
+  <section>
+    <div class="stage" id="stage">
+      <div class="hint" id="hint">Start the camera or upload a photo of parcels</div>
+      <video id="video" playsinline muted hidden></video>
+      <img id="photo" alt="" hidden>
+      <canvas id="overlay"></canvas>
+    </div>
+    <div class="controls">
+      <button class="primary" id="camBtn">▶ Start camera</button>
+      <button id="snapBtn" disabled>📸 Inspect this frame</button>
+      <label class="btn">⬆ Upload photo<input type="file" id="file" accept="image/*"></label>
+    </div>
+    <p class="muted" id="perf"></p>
+  </section>
+  <aside>
+    <div class="card">
+      <div class="muted">Result</div>
+      <div class="status" id="status">—</div>
+      <div class="stats">
+        <div class="stat"><b id="nParcels">0</b><small>parcels</small></div>
+        <div class="stat"><b id="nDamaged">0</b><small>damaged</small></div>
+      </div>
+      <div class="tags" id="tags"></div>
+    </div>
+    <div class="card legend">
+      <div><i style="background:#78c850"></i>package</div>
+      <div><i style="background:#e63c3c"></i>hole</div>
+      <div><i style="background:#ff8c28"></i>rip</div>
+      <div><i style="background:#28a0e6"></i>wet</div>
+      <p class="muted" style="margin:10px 0 0">A damage box is linked to the parcel whose box contains its center.</p>
+    </div>
+  </aside>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const COLORS = {package:'#78c850', hole:'#e63c3c', rip:'#ff8c28', wet:'#28a0e6'};
+const LABEL = {ok:'✓ All parcels OK', damaged:'✕ Damage found', no_parcel:'No parcel in view'};
+let stream = null, live = false, busy = false;
+
+function render(report, srcW, srcH) {
+  $('status').textContent = LABEL[report.status] || report.status;
+  $('status').className = 'status ' + report.status;
+  $('nParcels').textContent = report.parcels;
+  $('nDamaged').textContent = report.damaged_parcels;
+  $('tags').innerHTML = report.findings.map(f => `<span class="tag">${f}</span>`).join('');
+  const c = $('overlay'), stage = $('stage').getBoundingClientRect();
+  c.width = stage.width * devicePixelRatio; c.height = stage.height * devicePixelRatio;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  // map image pixels to the letterboxed (object-fit: contain) area
+  const s = Math.min(c.width / srcW, c.height / srcH), ox = (c.width - srcW * s) / 2, oy = (c.height - srcH * s) / 2;
+  ctx.lineWidth = 3 * devicePixelRatio; ctx.font = `600 ${13 * devicePixelRatio}px -apple-system, sans-serif`;
+  for (const b of report.boxes) {
+    const [x1, y1, x2, y2] = b.xyxy.map((v, i) => i % 2 ? oy + v * s : ox + v * s);
+    ctx.strokeStyle = ctx.fillStyle = COLORS[b.label] || '#fff';
+    ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    const t = `${b.label} ${Math.round(b.conf * 100)}%`, tw = ctx.measureText(t).width + 10, th = 18 * devicePixelRatio;
+    ctx.fillRect(x1, Math.max(0, y1 - th), tw, th);
+    ctx.fillStyle = '#fff'; ctx.fillText(t, x1 + 5, Math.max(th, y1) - 5 * devicePixelRatio);
+  }
+}
+
+async function send(blob, w, h) {
+  const fd = new FormData(); fd.append('file', blob, 'frame.jpg');
+  const t0 = performance.now();
+  const r = await fetch('/inspect?annotate=false', {method: 'POST', body: fd});
+  if (!r.ok) { $('status').textContent = 'Error ' + r.status; return; }
+  render(await r.json(), w, h);
+  $('perf').textContent = `round trip ${Math.round(performance.now() - t0)} ms`;
+}
+
+function frameBlob() {
+  const v = $('video'), c = document.createElement('canvas');
+  c.width = v.videoWidth; c.height = v.videoHeight;
+  c.getContext('2d').drawImage(v, 0, 0);
+  return new Promise(res => c.toBlob(b => res([b, c.width, c.height]), 'image/jpeg', 0.8));
+}
+
+async function loop() {
+  if (!live) return;
+  if (!busy) { busy = true; try { const [b, w, h] = await frameBlob(); await send(b, w, h); } finally { busy = false; } }
+  setTimeout(loop, 400);
+}
+
+$('camBtn').onclick = async () => {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; live = false; $('camBtn').textContent = '▶ Start camera'; $('snapBtn').disabled = true; return; }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment', width: 1280}});
+  } catch (e) { $('hint').textContent = 'Camera blocked: ' + e.message; return; }
+  $('photo').hidden = true; $('hint').hidden = true;
+  const v = $('video'); v.srcObject = stream; v.hidden = false; await v.play();
+  live = true; $('camBtn').textContent = '■ Stop camera'; $('snapBtn').disabled = false; loop();
+};
+
+$('snapBtn').onclick = async () => { live = false; $('video').pause(); const [b, w, h] = await frameBlob(); await send(b, w, h); };
+
+$('file').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  if (stream) $('camBtn').click();
+  const img = $('photo'); img.src = URL.createObjectURL(f); img.hidden = false;
+  $('video').hidden = true; $('hint').hidden = true;
+  img.onload = () => send(f, img.naturalWidth, img.naturalHeight);
+};
+</script>
+</body>
+</html>

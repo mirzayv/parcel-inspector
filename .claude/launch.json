@@ -1,0 +1,14 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "parcel-inspector",
+      "runtimeExecutable": "/bin/sh",
+      "runtimeArgs": [
+        "-c",
+        "cd /Users/komron/Projects/parcel-inspector && if [ -f weights/best.pt ]; then M=weights/best.pt; else M=weights/yolov8n.pt; fi; MODEL_PATH=$M exec .venv/bin/uvicorn app.main:app --port 8010"
+      ],
+      "port": 8010
+    }
+  ]
+}
