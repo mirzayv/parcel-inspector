@@ -7,6 +7,8 @@ import cv2
 import numpy as np
 
 DAMAGE_CLASSES = {"hole", "rip", "wet"}
+# rip is the weakest class (test AP50 0.106), so it gets a lower bar than the rest
+CLASS_CONF = {"package": 0.35, "hole": 0.30, "wet": 0.30, "rip": 0.15}
 COLORS = {"package": (80, 200, 120), "hole": (60, 60, 230), "rip": (40, 140, 255), "wet": (230, 160, 40)}
 
 
@@ -45,10 +47,13 @@ class ParcelInspector:
         self.conf = conf
 
     def detect(self, image: np.ndarray) -> list[Box]:
-        result = self.model.predict(image, conf=self.conf, verbose=False)[0]
+        floor = min([self.conf, *CLASS_CONF.values()])
+        result = self.model.predict(image, conf=floor, verbose=False)[0]
         boxes = []
         for xyxy, cls, conf in zip(result.boxes.xyxy.tolist(), result.boxes.cls.tolist(), result.boxes.conf.tolist()):
-            boxes.append(Box(result.names[int(cls)], float(conf), tuple(xyxy)))
+            label = result.names[int(cls)]
+            if conf >= CLASS_CONF.get(label, self.conf):
+                boxes.append(Box(label, float(conf), tuple(xyxy)))
         return boxes
 
     @staticmethod
