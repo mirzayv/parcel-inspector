@@ -92,11 +92,11 @@ function render(report, srcW, srcH) {
   ctx.lineWidth = 3 * devicePixelRatio; ctx.font = `600 ${13 * devicePixelRatio}px -apple-system, sans-serif`;
   for (const b of report.boxes) {
     const [x1, y1, x2, y2] = b.xyxy.map((v, i) => i % 2 ? oy + v * s : ox + v * s);
-    ctx.strokeStyle = ctx.fillStyle = COLORS[b.label] || '#fff';
+    ctx.strokeStyle = ctx.fillStyle = COLORS[b.label] || '#8d97b5';  // classes outside the parcel set stay grey
     ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
-    const t = `${b.label} ${Math.round(b.conf * 100)}%`, tw = ctx.measureText(t).width + 10, th = 18 * devicePixelRatio;
+    const t = `${b.label} ${Math.round(b.conf * 100)}%`, tw = ctx.measureText(t).width + 10 * devicePixelRatio, th = 18 * devicePixelRatio;
     ctx.fillRect(x1, Math.max(0, y1 - th), tw, th);
-    ctx.fillStyle = '#fff'; ctx.fillText(t, x1 + 5, Math.max(th, y1) - 5 * devicePixelRatio);
+    ctx.fillStyle = '#0b1020'; ctx.fillText(t, x1 + 5 * devicePixelRatio, Math.max(th, y1) - 5 * devicePixelRatio);
   }
 }
 
