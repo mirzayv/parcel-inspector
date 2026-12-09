@@ -8,7 +8,7 @@ import numpy as np
 
 DAMAGE_CLASSES = {"hole", "rip", "wet"}
 # rip is the weakest class (test AP50 0.106), so it gets a lower bar than the rest
-CLASS_CONF = {"package": 0.35, "hole": 0.30, "wet": 0.30, "rip": 0.15}
+CLASS_CONF = {"package": 0.35, "hole": 0.30, "wet": 0.30, "rip": 0.20}
 COLORS = {"package": (80, 200, 120), "hole": (60, 60, 230), "rip": (40, 140, 255), "wet": (230, 160, 40)}
 
 
@@ -39,16 +39,18 @@ class Parcel:
 
 
 class ParcelInspector:
-    def __init__(self, weights: str | None = None, conf: float = 0.35):
+    def __init__(self, weights: str | None = None, conf: float = 0.35, imgsz: int = 960):
         weights = weights or os.getenv("MODEL_PATH", str(Path(__file__).parent.parent / "weights" / "best.pt"))
         from ultralytics import YOLO  # imported here so the grouping logic can be tested without torch
 
         self.model = YOLO(weights)
         self.conf = conf
+        # 960 instead of the 640 used in training: small holes on a webcam frame score higher
+        self.imgsz = imgsz
 
     def detect(self, image: np.ndarray) -> list[Box]:
         floor = min([self.conf, *CLASS_CONF.values()])
-        result = self.model.predict(image, conf=floor, verbose=False)[0]
+        result = self.model.predict(image, conf=floor, imgsz=self.imgsz, verbose=False)[0]
         boxes = []
         for xyxy, cls, conf in zip(result.boxes.xyxy.tolist(), result.boxes.cls.tolist(), result.boxes.conf.tolist()):
             label = result.names[int(cls)]
